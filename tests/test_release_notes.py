@@ -47,7 +47,7 @@ class ReleaseNotesTests(unittest.TestCase):
 
     def test_every_tagged_release_has_notes_in_the_real_changelog(self):
         text = (ROOT / 'CHANGELOG.md').read_text(encoding='utf-8')
-        for version in ('0.1.0', '0.2.0', '0.3.0', '0.3.1', '0.4.0'):
+        for version in ('0.1.0', '0.2.0', '0.3.0', '0.3.1', '0.4.0', '0.5.0'):
             with self.subTest(version=version):
                 self.assertIn('###', release_notes.release_notes(version, text))
 

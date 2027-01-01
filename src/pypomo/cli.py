@@ -74,8 +74,9 @@ def _main(argv: list[str] | None = None) -> int:
         parser.error(str(exc))
     if isinstance(target, Pomodoro) and args.auto_start is not None:
         target = replace(target, auto_start=args.auto_start)
+    label = args.label if args.label is not None else args.timer
     if args.preview:
-        preview(args.timer, target)
+        preview(label, target)
         return 0
     pretty = replace(config.pretty, enabled=args.pretty) if args.pretty is not None else config.pretty
     hooks = hook_runner(args, config)
@@ -84,11 +85,11 @@ def _main(argv: list[str] | None = None) -> int:
     events = events or None
     with keyboard() as keys:
         if isinstance(target, Pomodoro):
-            run_pomodoro(target, args.timer, live=args.live, pretty=pretty, silent=args.silent, keys=keys,
+            run_pomodoro(target, label, live=args.live, pretty=pretty, silent=args.silent, keys=keys,
                          events=events, display=not jsonl, ticks=args.ticks)
         else:
-            on_event = events.handler(Phase(args.timer, 'timer', target)) if events else None
-            run_timer(target, args.timer, live=args.live, pretty=pretty, silent=args.silent, keys=keys,
+            on_event = events.handler(Phase(label, 'timer', target)) if events else None
+            run_timer(target, label, live=args.live, pretty=pretty, silent=args.silent, keys=keys,
                       on_event=on_event, display=not jsonl, ticks=args.ticks)
     return 0
 
@@ -102,6 +103,7 @@ def build_parser() -> ArgumentParser:
     parser.add_argument('timer', nargs='?', help='duration, timer name, pomo, or NAME.pomo')
     parser.add_argument('--config', type=Path, help='TOML or JSON config path (default: XDG config directory or ~/.config/pypomo)')
     parser.add_argument('--list', action='store_true', help='list available timers and Pomodoro routines')
+    parser.add_argument('--label', metavar='TEXT', help='custom label for the display, hooks, and JSON output')
     parser.add_argument('--live', action='store_true', help='update one line even when output is piped')
     parser.add_argument('--silent', action='store_true', help='suppress the completion bell')
     parser.add_argument('--preview', action='store_true', help='show phases and total duration without starting a timer')
@@ -142,6 +144,13 @@ def parse_args(parser: ArgumentParser, argv: list[str] | None) -> argparse.Names
         parser.error('use --list without a timer')
     if args.preview and args.list:
         parser.error('use --preview with a timer or routine, not --list')
+    if args.label is not None:
+        if args.list:
+            parser.error('use --label with a timer or routine, not --list')
+        if not args.label.strip():
+            parser.error('--label must not be empty')
+        if not args.label.isprintable():
+            parser.error('--label must contain only printable characters')
     if args.format == 'jsonl':
         for flag, used in (('--list', args.list), ('--preview', args.preview), ('--live', args.live)):
             if used:

@@ -207,6 +207,16 @@ class CliTests(unittest.TestCase):
             self.assertEqual(raised.exception.code, 2)
             self.assertIn('--hook command must not be empty', error.getvalue())
 
+    def test_label_flag_sets_pypomo_label_and_keeps_pypomo_timer(self):
+        clock = FakeClock()
+        with patch('pypomo.cli.load_config', return_value=Config(hooks={'start': ['true']})), \
+             patch('pypomo.timer.time.monotonic', clock.monotonic), \
+             patch('pypomo.timer.time.sleep', clock.sleep), \
+             patch('pypomo.hooks.subprocess.Popen') as popen, contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(['2s', '--label', 'code review']), 0)
+        env = popen.call_args.kwargs['env']
+        self.assertEqual((env['PYPOMO_TIMER'], env['PYPOMO_LABEL']), ('2s', 'code review'))
+
 
 class ProcessTests(unittest.TestCase):
     """Real hooks launched by a real pypomo process."""

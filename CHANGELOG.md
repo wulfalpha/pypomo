@@ -6,10 +6,17 @@ All notable changes to pypomo are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2027-01-01
+
+Skip Pomodoro phases with `s`, custom `--label` names, and terminal/clock fixes.
+
 ### Added
 - Press `s` to skip the current phase in a Pomodoro routine (while running,
   paused, or waiting for Enter), emitting a `skip` event for hooks and JSON
   lines output. Skipping the final phase ends the routine cleanly.
+- `--label TEXT` sets a custom display label for a timer or routine, flowing
+  into `--preview`, `PYPOMO_LABEL`, and JSON lines `label` while keeping
+  `PYPOMO_TIMER` / `timer` unchanged.
 
 ### Changed
 - Control keys (`p`, `s`, `q`) are now case-insensitive.
@@ -125,7 +132,8 @@ Hardening from the [October 2026 review](docs/review-2026-10.md):
   `XDG_CONFIG_HOME` values are handled.
 - `NO_COLOR` and `TERM=dumb` are respected.
 
-[Unreleased]: https://github.com/wulfalpha/pypomo/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/wulfalpha/pypomo/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/wulfalpha/pypomo/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/wulfalpha/pypomo/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/wulfalpha/pypomo/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/wulfalpha/pypomo/compare/v0.2.0...v0.3.0

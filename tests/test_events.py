@@ -98,6 +98,17 @@ class FormatTests(unittest.TestCase):
         self.assertNotIn('\a', out)
         self.assertNotIn('\r', out)
 
+    def test_label_flag_sets_label_but_keeps_timer_field(self):
+        code, out, _ = run_main(['2s', '--label', 'write docs', '--format', 'jsonl'])
+        self.assertEqual(code, 0)
+        record = json.loads(out.splitlines()[0])
+        self.assertEqual((record['timer'], record['label']), ('2s', 'write docs'))
+        config = Config(pomodoros={'t': Pomodoro(1, 1, 1, 1)})
+        code, out, _ = run_main(['t.pomo', '--label', 'release', '--format', 'jsonl'], config)
+        self.assertEqual(code, 0)
+        record = json.loads(out.splitlines()[0])
+        self.assertEqual((record['timer'], record['label']), ('t.pomo', 'release · focus 1/1'))
+
     def test_routine_with_waiting_emits_wait_and_no_prompt(self):
         config = Config(pomodoros={'t': Pomodoro(1, 1, 1, 2, auto_start=False)})
         code, out, _ = run_main(['t.pomo', '--format', 'jsonl', '--pretty'], config, io.StringIO('\n\n\n'))

@@ -22,6 +22,7 @@ Or install from a checkout with `pip install .`, or run with `uv run pypomo`.
 
 ```bash
 pypomo 15m
+pypomo 25m --label "code review"
 pypomo 30s
 pypomo 2h
 pypomo 1h30m15s
@@ -41,7 +42,10 @@ Spaces may separate units, with or without quotes: `pypomo 1h 30m` and
 and tabs or other whitespace are not accepted.
 
 In a terminal, the timer name and `HH:MM:SS` countdown update on a single line:
-`pomo · 00:24:59 remaining`. Completion or cancellation replaces that line,
+`pomo · 00:24:59 remaining`. Use `--label TEXT` to set a custom label for the
+display, `--preview`, hooks (`PYPOMO_LABEL`), and JSON lines output (`label`),
+for example `pypomo 25m --label "code review"` or `pypomo pomo --label release`.
+Completion or cancellation replaces that line,
 then ends it with a newline so your shell prompt starts cleanly. Completion
 also rings the terminal bell.
 Use `--silent` to suppress the bell while keeping the countdown visible.

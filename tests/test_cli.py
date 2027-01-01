@@ -235,6 +235,33 @@ class CommandTests(unittest.TestCase):
                 self.assertEqual(main([command, '--silent']), 0)
                 self.assertTrue(run.call_args.kwargs['silent'])
 
+    def test_label_overrides_display_and_preview(self):
+        with patch('pypomo.cli.load_config', return_value=Config()), \
+             patch('pypomo.cli.run_timer') as timer, patch('pypomo.cli.run_pomodoro') as routine:
+            self.assertEqual(main(['25m', '--label', 'code review']), 0)
+            self.assertEqual(timer.call_args.args, (1500, 'code review'))
+            self.assertEqual(main(['pomo', '--label', 'release']), 0)
+            self.assertEqual(routine.call_args.args[1], 'release')
+        out = io.StringIO()
+        with patch('pypomo.cli.load_config', return_value=Config()), contextlib.redirect_stdout(out):
+            self.assertEqual(main(['25m', '--label', 'code review', '--preview']), 0)
+        self.assertTrue(out.getvalue().startswith('code review: 00:25:00\n'))
+
+    def test_label_validation(self):
+        for args, message in (
+            (['--list', '--label', 'x'], 'not --list'),
+            (['1s', '--label', ''], 'must not be empty'),
+            (['1s', '--label', '   '], 'must not be empty'),
+            (['1s', '--label', 'a\nb'], 'printable'),
+            (['1s', '--label', 'a\x1bb'], 'printable'),
+        ):
+            error = io.StringIO()
+            with self.subTest(args=args), patch('pypomo.cli.load_config', return_value=Config()), \
+                 contextlib.redirect_stderr(error), self.assertRaises(SystemExit) as raised:
+                main(args)
+            self.assertEqual(raised.exception.code, 2)
+            self.assertIn(message, error.getvalue())
+
     def test_list_broken_pipe_is_handled(self):
         output = io.StringIO()
         with patch.object(output, 'write', side_effect=BrokenPipeError), \
