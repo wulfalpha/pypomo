@@ -75,11 +75,14 @@ class CliTests(unittest.TestCase):
 
     def test_list_does_not_start_timer(self):
         output = io.StringIO()
-        with patch('pypomo.cli.load_config', return_value=Config()), \
+        config = Config(pomodoros={'one': Pomodoro(focus=600, short_break=60, long_break=300, rounds=1)})
+        with patch('pypomo.cli.load_config', return_value=config), \
              patch('pypomo.cli.run_timer') as timer, contextlib.redirect_stdout(output):
             self.assertEqual(main(['--list']), 0)
             timer.assert_not_called()
         self.assertIn('pomo: 4 focus rounds · focus 00:25:00', output.getvalue())
+        self.assertIn('one.pomo: 1 focus round · focus 00:10:00 · long break 00:05:00', output.getvalue())
+        self.assertNotIn('1 focus rounds', output.getvalue())
 
     def test_countdown_uses_elapsed_time(self):
         output = io.StringIO()
@@ -134,8 +137,6 @@ class CliEdges(unittest.TestCase):
         except PackageNotFoundError:
             self.skipTest('pypomo not installed')
         code, out, *_ = self.call(['--version'])
-        # Passes today only because both say 0.1.0; the string is hard-coded in cli.py
-        # (see docs/review-2026-10.md, code quality).
         self.assertIn(installed, out)
 
     def test_help_works(self):
@@ -170,11 +171,19 @@ class CommandTests(unittest.TestCase):
         self.assertIn('\nTotal: 00:00:27\nEnds: ', output.getvalue())
 
     def test_end_time(self):
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
         now = datetime(2026, 11, 7, 14, 0, 10)
         for seconds, expected in ((1500, '14:25'), (1519, '14:25'), (1520, '14:26'),
                                   (10 * 3600, '2026-11-08 00:00'), (3 * 86400, '2026-11-10 14:00')):
             with self.subTest(seconds=seconds):
                 self.assertEqual(end_time(seconds, now), expected)
+        try:
+            ny = ZoneInfo('America/New_York')
+        except ZoneInfoNotFoundError:
+            return
+        dst_start = datetime(2026, 3, 8, 1, 30, 0, tzinfo=ny)
+        self.assertEqual(end_time(3600, dst_start), '03:30')
 
     def test_preview_end_time_and_waiting_note(self):
         fixed = datetime(2026, 11, 7, 9, 0, 0)

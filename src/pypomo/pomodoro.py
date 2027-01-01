@@ -59,14 +59,9 @@ def run_pomodoro(routine: Pomodoro, label: str, *, live: bool = False,
         on_event = events.handler(Phase(phase_label, phase.replace(' ', '_'), seconds, round_number,
                                         routine.rounds, final)) if events else None
         if index and not routine.auto_start:
-            if on_event:
-                on_event('wait', seconds)
-            try:
-                wait_for_start(seconds, phase_label, live=live, pretty=pretty, keys=keys, display=display)
-            except KeyboardInterrupt:
-                if on_event:
-                    on_event('cancel', seconds)
-                raise
+            if not wait_for_start(seconds, phase_label, live=live, pretty=pretty, finish_line=final,
+                                  keys=keys, on_event=on_event, display=display, allow_skip=True):
+                continue
         run_timer(seconds, phase_label, live=live, pretty=pretty, silent=silent, finish_line=final,
                   completion='routine complete' if final else 'complete', keys=keys, on_event=on_event,
-                  display=display, ticks=ticks)
+                  display=display, ticks=ticks, allow_skip=True)

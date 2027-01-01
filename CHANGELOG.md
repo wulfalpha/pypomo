@@ -6,9 +6,31 @@ All notable changes to pypomo are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Press `s` to skip the current phase in a Pomodoro routine (while running,
+  paused, or waiting for Enter), emitting a `skip` event for hooks and JSON
+  lines output. Skipping the final phase ends the routine cleanly.
+
 ### Changed
+- Control keys (`p`, `s`, `q`) are now case-insensitive.
+- `--list` formats single-round routines as `1 focus round` and omits the
+  unused short break duration.
+- Empty or whitespace-only `--hook` arguments are rejected, matching config
+  hook validation.
 - The publish workflow uses `actions/upload-artifact@v7` and
   `actions/download-artifact@v8`, which run on Node.js 24.
+
+### Fixed
+- Guard POSIX terminal mode changes on `SIGCONT` and exit against `SIGTTOU`
+  when resumed in the background, and stop treating undecodable stdin bytes as
+  terminal hangup.
+- Avoid emitting a `wait` event when stdin is closed and waiting is skipped,
+  and guard cancellation events during `wait` against a second interrupt.
+- Account for DST transitions when computing preview `Ends:` times and JSONL
+  `ends_at` timestamps.
+- Reject non-duration text containing spaces (such as `"foo bar"`) with an
+  invalid-duration message rather than the spaced-units message, and harden
+  `silence_broken_pipe()` against `os.dup2` errors.
 
 ## [0.4.0] - 2026-11-07
 

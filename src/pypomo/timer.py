@@ -6,7 +6,7 @@ import sys
 import time
 
 from .events import TICK, EventHandler
-from .keys import ENTER_KEYS, PAUSE_KEYS, QUIT_KEYS, Keyboard
+from .keys import ENTER_KEYS, PAUSE_KEYS, QUIT_KEYS, SKIP_KEYS, Keyboard
 from .output import write
 from .pretty import Bar, Colors, Pretty, render
 
@@ -29,12 +29,15 @@ class Screen:
         self.settings = (pretty if pretty is not None and pretty.enabled
                          else Pretty(bar=Bar(enabled=False), colors=Colors(enabled=False)))
 
-    def show(self, status: str, remaining: float, *, state: str = 'remaining', final: bool = False) -> None:
+    def show(self, status: str, remaining: float, *, state: str = 'remaining',
+             final: bool = False, end_line: bool | None = None) -> None:
         if not self.enabled:
             return
         interactive = self.interactive
         prefix = '\r\033[2K' if interactive else ''
-        ending = '\n' if not interactive or (final and (self.finish_line or state == 'cancelled')) else ''
+        if end_line is None:
+            end_line = final and self.finish_line
+        ending = '\n' if not interactive or end_line else ''
         text = (render(self.label, status, remaining, self.total, self.settings, state,
                        columns=shutil.get_terminal_size().columns)
                 if interactive
@@ -44,28 +47,29 @@ class Screen:
 
     def cancelled(self, status: str, remaining: float) -> None:
         try:
-            self.show(status, remaining, state='cancelled', final=True)
+            self.show(status, remaining, state='cancelled', final=True, end_line=True)
         except KeyboardInterrupt:
             pass  # A second cancellation must not escape the CLI as a traceback.
 
 
-def _wait_for(keys: Keyboard, wanted: frozenset[str]) -> None:
+def _wait_for(keys: Keyboard, wanted: frozenset[str]) -> str:
     """Block until a key in `wanted` is pressed; a quit key cancels."""
     while True:
         key = keys.read(None)
         if key in QUIT_KEYS:
             raise KeyboardInterrupt
         if key in wanted:
-            return
+            return key
 
 
 def run_timer(seconds: int, label: str, *, live: bool = False, pretty: Pretty | None = None,
               finish_line: bool = True, completion: str = 'complete', silent: bool = False,
               keys: Keyboard | None = None, on_event: EventHandler | None = None,
-              display: bool = True, ticks: bool = False) -> None:
-    """Count down `seconds`. With `keys`, p/space pauses and resumes, q cancels.
+              display: bool = True, ticks: bool = False, allow_skip: bool = False) -> None:
+    """Count down `seconds`. With `keys`, p/space pauses and resumes, q cancels, and
+    with `allow_skip`, s skips the current phase.
 
-    `on_event(name, remaining)` is called for start, pause, resume, cancel and end,
+    `on_event(name, remaining)` is called for start, pause, resume, skip, cancel and end,
     and with `ticks` also for each whole second counted down while running.
     With `display=False` nothing is drawn, leaving stdout to event output.
     """
@@ -94,19 +98,30 @@ def run_timer(seconds: int, label: str, *, live: bool = False, pretty: Pretty | 
                 emit(TICK, shown)
                 last_tick = shown
             # Schedule against the deadline, so ordinary oversleep does not accumulate.
-            delay = min(remaining, remaining - shown + 1)
+            delay = min(remaining, remaining - (shown - 1))
             if keys is None:
                 time.sleep(delay)
                 continue
             key = keys.read(delay)
             if key in QUIT_KEYS:
                 raise KeyboardInterrupt
+            if allow_skip and key in SKIP_KEYS:
+                left = max(0.0, deadline - time.monotonic())
+                shown_left = math.ceil(left)
+                screen.show(f'skipped at {format_duration(shown_left)} remaining', left,
+                            state='cancelled', final=True)
+                emit('skip', shown_left)
+                return
             if key in PAUSE_KEYS:
                 paused = max(0.0, deadline - time.monotonic())
                 text = format_duration(math.ceil(paused))
                 screen.show(f'paused at {text} remaining · press p to resume', paused, state='paused')
                 emit('pause', math.ceil(paused))
-                _wait_for(keys, PAUSE_KEYS)
+                resume_key = _wait_for(keys, PAUSE_KEYS | SKIP_KEYS if allow_skip else PAUSE_KEYS)
+                if resume_key in SKIP_KEYS:
+                    screen.show(f'skipped at {text} remaining', paused, state='cancelled', final=True)
+                    emit('skip', math.ceil(paused))
+                    return
                 if not screen.interactive:
                     screen.show(f'resumed at {text} remaining', paused)
                 emit('resume', math.ceil(paused))
@@ -129,20 +144,30 @@ def run_timer(seconds: int, label: str, *, live: bool = False, pretty: Pretty | 
 
 
 def wait_for_start(seconds: int, label: str, *, live: bool = False, pretty: Pretty | None = None,
-                   keys: Keyboard | None = None, display: bool = True) -> None:
+                   finish_line: bool = False, keys: Keyboard | None = None,
+                   on_event: EventHandler | None = None, display: bool = True,
+                   allow_skip: bool = False) -> bool:
     """Show a ready line and wait for Enter before a phase starts.
 
+    Returns True to start the phase, or False if skipped (when `allow_skip` is set).
     Without a keyboard, a line is read from stdin; a closed or exhausted stdin
     starts the phase immediately, so unattended runs never block forever.
     """
     if keys is None and sys.stdin is None:
-        return
-    screen = Screen(label, seconds, live=live, pretty=pretty, silent=True, finish_line=False,
+        return True
+    if on_event is not None:
+        on_event('wait', seconds)
+    screen = Screen(label, seconds, live=live, pretty=pretty, silent=True, finish_line=finish_line,
                     enabled=display)
     try:
         screen.show('ready · press Enter to start', seconds, state='paused')
         if keys is not None:
-            _wait_for(keys, ENTER_KEYS)
+            wanted = ENTER_KEYS | SKIP_KEYS if allow_skip else ENTER_KEYS
+            if _wait_for(keys, wanted) in SKIP_KEYS:
+                screen.show('skipped before start', seconds, state='cancelled', final=True)
+                if on_event is not None:
+                    on_event('skip', seconds)
+                return False
         else:
             try:
                 sys.stdin.readline()
@@ -150,4 +175,10 @@ def wait_for_start(seconds: int, label: str, *, live: bool = False, pretty: Pret
                 pass
     except KeyboardInterrupt:
         screen.cancelled('cancelled before start', seconds)
+        if on_event is not None:
+            try:
+                on_event('cancel', seconds)
+            except KeyboardInterrupt:
+                pass
         raise
+    return True

@@ -61,6 +61,9 @@ class DurationTests(unittest.TestCase):
                 parse_duration(value, 'm')
         with self.assertRaisesRegex(ValueError, 'only between units'):
             parse_duration('5 m')
+        for value in ('foo bar', '   '):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, 'Invalid duration'):
+                parse_duration(value)
 
 
 class DurationEdges(unittest.TestCase):

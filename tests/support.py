@@ -26,13 +26,16 @@ EMPTY_HOME = tempfile.TemporaryDirectory()
 
 
 def disable_keyboard():
-    """Keep unit tests independent of whether stdin is a terminal.
+    """Keep unit tests independent of host terminal state (stdin TTY, TERM, NO_COLOR).
 
     Use as a module's `setUpModule`. Real key handling is covered by PTY tests.
     """
-    patcher = patch('pypomo.cli.keyboard', lambda: nullcontext(None))
-    patcher.start()
-    unittest.addModuleCleanup(patcher.stop)
+    for patcher in (
+        patch('pypomo.cli.keyboard', lambda: nullcontext(None)),
+        patch.dict(os.environ, {'TERM': 'xterm', 'NO_COLOR': '', 'COLUMNS': '80'}),
+    ):
+        patcher.start()
+        unittest.addModuleCleanup(patcher.stop)
 
 
 class FakeClock:
@@ -73,8 +76,9 @@ class FakeKeys:
 def cli_env(env_extra=None):
     """Environment that runs this pypomo with an empty, isolated config location."""
     env = dict(os.environ, PYTHONPATH=str(SRC), HOME=EMPTY_HOME.name,
-               XDG_CONFIG_HOME=EMPTY_HOME.name, PYTHONUTF8='1')
+               XDG_CONFIG_HOME=EMPTY_HOME.name, PYTHONUTF8='1', TERM='xterm')
     env.pop('PYTHONIOENCODING', None)
+    env.pop('NO_COLOR', None)
     env.update(env_extra or {})
     return env
 

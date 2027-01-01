@@ -100,7 +100,7 @@ def render(label: str, status: str, remaining: float, total: int,
                 return color(status[:budget], state)
     parts = [color(label, 'label')]
     if width:
-        filled = min(width, max(0, int(width * (1 - remaining / total))))
+        filled = min(width, max(0, int(width * (total - remaining) / total)))
         bar = safe_text(settings.bar.filled, '#') * filled + safe_text(settings.bar.empty, '-') * (width - filled)
         parts.append(color(f'[{bar}]', 'bar'))
     parts.append(color(status, state))

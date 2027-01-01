@@ -7,6 +7,7 @@ import sys
 import unittest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from support import POSIX, PY, FakeClock, FakeKeys, cli_env, disable_keyboard
 
@@ -54,9 +55,18 @@ class RecordTests(unittest.TestCase):
             with self.subTest(event=event):
                 self.assertEqual(event_record(event, '25m', phase, 1500, now)['ends_at'],
                                  '2026-11-07T14:25:00-05:00')
-        for event in ('pause', 'wait', 'cancel', 'end'):
+        for event in ('pause', 'wait', 'skip', 'cancel', 'end'):
             with self.subTest(event=event):
                 self.assertIsNone(event_record(event, '25m', phase, 1500, now)['ends_at'])
+
+    def test_ends_at_handles_dst_transition(self):
+        try:
+            ny = ZoneInfo('America/New_York')
+        except ZoneInfoNotFoundError:
+            self.skipTest('IANA timezone database unavailable')
+        now = datetime(2026, 3, 8, 1, 30, 0, tzinfo=ny)  # 30m before spring-forward (02:00 -> 03:00).
+        record = event_record('start', '1h', Phase('1h', 'timer', 3600), 3600, now)
+        self.assertEqual(record['ends_at'], '2026-03-08T03:30:00-04:00')
 
     def test_single_timer_record_and_ascii_line(self):
         out = io.StringIO()
@@ -150,6 +160,20 @@ class FormatTests(unittest.TestCase):
         records = [json.loads(line) for line in out.getvalue().splitlines()]
         self.assertEqual([(r['event'], r['remaining']) for r in records], [
             ('start', 4), ('tick', 3), ('pause', 3), ('resume', 3), ('tick', 2), ('tick', 1), ('end', 0)])
+
+    def test_skip_emits_skip_record_with_null_ends_at(self):
+        from pypomo.pomodoro import run_pomodoro
+
+        clock, out = FakeClock(), io.StringIO()
+        keys = FakeKeys(clock, [(1.5, 's')])
+        with patch('pypomo.timer.time.monotonic', clock.monotonic), \
+             patch('pypomo.timer.time.sleep', clock.sleep), contextlib.redirect_stdout(out):
+            run_pomodoro(Pomodoro(5, 1, 2, 1), 't.pomo', keys=keys, display=False,
+                         events=Events([JsonLines('t.pomo')]))
+        records = [json.loads(line) for line in out.getvalue().splitlines()]
+        self.assertEqual([(r['event'], r['phase'], r['remaining'], r['ends_at'] is None) for r in records], [
+            ('start', 'focus', 5, False), ('skip', 'focus', 4, True),
+            ('start', 'long_break', 2, False), ('end', 'long_break', 0, True)])
 
     def test_ticks_never_start_hooks(self):
         with patch('pypomo.hooks.subprocess.Popen') as popen:

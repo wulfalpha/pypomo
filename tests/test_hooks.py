@@ -24,8 +24,9 @@ setUpModule = disable_keyboard
 
 class ParseTests(unittest.TestCase):
     def test_valid(self):
-        self.assertEqual(parse_hooks({'end': 'notify-send done', 'any': ['logger', '-t', 'pypomo']}),
-                         {'end': ['notify-send done'], 'any': [['logger', '-t', 'pypomo']]})
+        self.assertEqual(parse_hooks({'end': 'notify-send done', 'skip': 'echo skip',
+                                      'any': ['logger', '-t', 'pypomo']}),
+                         {'end': ['notify-send done'], 'skip': ['echo skip'], 'any': [['logger', '-t', 'pypomo']]})
         self.assertEqual(parse_hooks({}), {})
 
     def test_invalid(self):
@@ -95,6 +96,27 @@ class EventSequenceTests(unittest.TestCase):
         self.assertEqual(seen, ['interrupted'])
         self.assertEqual(calls, [('start', 'focus', 1), ('end', 'focus', 0), ('wait', 'short_break', 2),
                                  ('cancel', 'short_break', 2)])
+
+    def test_skip_events_replace_end(self):
+        calls = []
+        events = Events([lambda event, phase, remaining: calls.append((event, phase.phase, remaining))])
+        self.record(lambda keys, on: run_pomodoro(Pomodoro(5, 2, 3, 2, auto_start=False), 'r.pomo',
+                                                  keys=keys, events=events),
+                    [(1.5, 's'), (2.0, 's'), (2.5, '\r'), (4.0, 'p'), (6.0, 's'), (6.5, '\r')])
+        self.assertEqual(calls, [
+            ('start', 'focus', 5), ('skip', 'focus', 4),
+            ('wait', 'short_break', 2), ('skip', 'short_break', 2),
+            ('wait', 'focus', 5), ('start', 'focus', 5), ('pause', 'focus', 4), ('skip', 'focus', 4),
+            ('wait', 'long_break', 3), ('start', 'long_break', 3), ('end', 'long_break', 0)])
+
+    def test_closed_stdin_skips_wait_event(self):
+        calls = []
+        events = Events([lambda event, phase, remaining: calls.append((event, phase.phase))])
+        with patch.object(sys, 'stdin', None):
+            self.record(lambda keys, on: run_pomodoro(Pomodoro(1, 1, 1, 1, auto_start=False), 'r.pomo',
+                                                      events=events))
+        self.assertEqual(calls, [('start', 'focus'), ('end', 'focus'),
+                                 ('start', 'long_break'), ('end', 'long_break')])
 
 
 class RunnerTests(unittest.TestCase):
@@ -175,6 +197,15 @@ class CliTests(unittest.TestCase):
             main(['5m', '--preview'])
             main(['--list'])
         popen.assert_not_called()
+
+    def test_empty_hook_flag_is_rejected(self):
+        for cmd in ('', '   '):
+            error = io.StringIO()
+            with self.subTest(cmd=cmd), patch('pypomo.cli.load_config', return_value=Config()), \
+                 contextlib.redirect_stderr(error), self.assertRaises(SystemExit) as raised:
+                main(['1s', '--hook', cmd])
+            self.assertEqual(raised.exception.code, 2)
+            self.assertIn('--hook command must not be empty', error.getvalue())
 
 
 class ProcessTests(unittest.TestCase):

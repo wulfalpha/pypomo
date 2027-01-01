@@ -1,4 +1,4 @@
-"""Single-key terminal input for pause/resume and phase confirmation."""
+"""Single-key terminal input for pause/resume, skipping, and phase confirmation."""
 import os
 import sys
 import time
@@ -6,8 +6,9 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import TextIO
 
-PAUSE_KEYS = frozenset('p ')
-QUIT_KEYS = frozenset('q')
+PAUSE_KEYS = frozenset('pP ')
+QUIT_KEYS = frozenset('qQ')
+SKIP_KEYS = frozenset('sS')
 ENTER_KEYS = frozenset('\r\n')
 
 
@@ -35,13 +36,14 @@ class _PosixKeyboard(Keyboard):
             ready, _, _ = select.select([self.fd], [], [], wait)
             if not ready:
                 return None
-            data = os.read(self.fd, 64).decode(errors='ignore')
-            if not data:  # Terminal hung up; behave as if no key will ever arrive.
+            raw = os.read(self.fd, 64)
+            if not raw:  # Terminal hung up; behave as if no key will ever arrive.
                 if timeout is not None:
                     time.sleep(wait or 0)
                     return None
                 raise KeyboardInterrupt
-            if not data.startswith('\x1b'):
+            data = raw.decode(errors='ignore')
+            if data and not data.startswith('\x1b'):
                 return data[0]
 
 
@@ -65,6 +67,14 @@ class _WindowsKeyboard(Keyboard):
             time.sleep(max(0.0, min(0.05, remaining)))
 
 
+def _is_foreground(fd: int) -> bool:
+    try:
+        # A background job that changes terminal modes is stopped with SIGTTOU.
+        return os.tcgetpgrp(fd) == os.getpgrp()
+    except (AttributeError, OSError):
+        return True  # Windows, or a terminal that is not our controlling terminal.
+
+
 def _foreground_tty(stream: TextIO) -> int | None:
     try:
         fd = stream.fileno()
@@ -72,13 +82,7 @@ def _foreground_tty(stream: TextIO) -> int | None:
             return None
     except (AttributeError, OSError, ValueError):
         return None
-    try:
-        # A background job that changes terminal modes is stopped with SIGTTOU.
-        if os.tcgetpgrp(fd) != os.getpgrp():
-            return None
-    except (AttributeError, OSError):
-        pass  # Windows, or a terminal that is not our controlling terminal.
-    return fd
+    return fd if _is_foreground(fd) else None
 
 
 @contextmanager
@@ -101,6 +105,8 @@ def keyboard() -> Iterator[Keyboard | None]:
     import tty
 
     def cbreak(*_):
+        if not _is_foreground(fd):
+            return
         try:
             tty.setcbreak(fd, termios.TCSANOW)
         except termios.error:
@@ -121,7 +127,8 @@ def keyboard() -> Iterator[Keyboard | None]:
     finally:
         if previous is not None:
             signal.signal(signal.SIGCONT, previous)
-        try:
-            termios.tcsetattr(fd, termios.TCSADRAIN, saved)
-        except termios.error:
-            pass
+        if _is_foreground(fd):
+            try:
+                termios.tcsetattr(fd, termios.TCSADRAIN, saved)
+            except termios.error:
+                pass

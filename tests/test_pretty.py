@@ -33,6 +33,9 @@ class PrettyTests(unittest.TestCase):
                                'colors': {'enabled': False}})
         for remaining, expected in ((10, '[----]'), (5, '[##--]'), (0, '[####]')):
             self.assertEqual(render('tea', 'status', remaining, 10, pretty), f'tea · {expected} · status')
+        exact = parse_pretty({'enabled': True, 'bar': {'width': 20, 'filled': '#', 'empty': '-'},
+                              'colors': {'enabled': False}})
+        self.assertIn('[####----------------]', render('tea', 'status', 80.0, 100, exact))
 
     def test_colors_without_bar(self):
         pretty = parse_pretty({'bar': {'enabled': False}, 'colors': {'label': 'red'}})

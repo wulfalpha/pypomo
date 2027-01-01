@@ -30,14 +30,17 @@ class ArgumentParser(argparse.ArgumentParser):
 DURATIONS_HELP = 'Durations combine d, h, m, and s in that order: 25m, 1h30m, 1h 30m, or 2d.'
 DISTRIBUTION = 'pypomodo'  # The PyPI name; the command and package are pypomo.
 KEYS_HELP = ('While a timer runs in a terminal, press p or Space to pause and resume, '
-             'or q to cancel.')
+             's to skip a Pomodoro phase, or q to cancel.')
 
 
 def end_time(seconds: int, now: datetime | None = None) -> str:
     """Local clock time `seconds` from now, to the nearest minute; dated when not today."""
     now = now or datetime.now()
-    end = now + timedelta(seconds=seconds)
-    end = (end + timedelta(seconds=30)).replace(second=0, microsecond=0)
+    try:
+        end = datetime.fromtimestamp(now.timestamp() + seconds + 30, tz=now.tzinfo)
+    except (OSError, OverflowError):
+        end = now + timedelta(seconds=seconds + 30)
+    end = end.replace(second=0, microsecond=0)
     return end.strftime('%H:%M' if end.date() == now.date() else '%Y-%m-%d %H:%M')
 
 
@@ -145,6 +148,8 @@ def parse_args(parser: ArgumentParser, argv: list[str] | None) -> argparse.Names
                 parser.error(f'--format jsonl is for running timers; it cannot be used with {flag}')
     elif args.ticks:
         parser.error('--ticks requires --format jsonl')
+    if any(not command.strip() for command in args.hook):
+        parser.error('--hook command must not be empty')
     return args
 
 
@@ -169,10 +174,14 @@ def list_timers(config: Config) -> None:
         write(f'{name}: {format_duration(seconds)}')
     routines = {'pomo': config.pomo, **{f'{name}.pomo': value for name, value in config.pomodoros.items()}}
     for name, routine in sorted(routines.items()):
-        write(f'{name}: {routine.rounds} focus rounds · focus {format_duration(routine.focus)}'
-              f' · short break {format_duration(routine.short_break)}'
-              f' · long break {format_duration(routine.long_break)}'
-              + ('' if routine.auto_start else ' · waits between phases'))
+        rounds = '1 focus round' if routine.rounds == 1 else f'{routine.rounds} focus rounds'
+        parts = [rounds, f'focus {format_duration(routine.focus)}']
+        if routine.rounds > 1:
+            parts.append(f'short break {format_duration(routine.short_break)}')
+        parts.append(f'long break {format_duration(routine.long_break)}')
+        if not routine.auto_start:
+            parts.append('waits between phases')
+        write(f"{name}: {' · '.join(parts)}")
 
 
 def preview(name: str, target: Pomodoro | int) -> None:

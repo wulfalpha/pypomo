@@ -49,7 +49,7 @@ def silence_broken_pipe() -> None:
     """Prevent a second broken-pipe error during interpreter shutdown."""
     try:
         descriptor = sys.stdout.fileno()
+        with open(os.devnull, 'w') as sink:
+            os.dup2(sink.fileno(), descriptor)
     except (AttributeError, OSError, ValueError):
         return
-    with open(os.devnull, 'w') as sink:
-        os.dup2(sink.fileno(), descriptor)

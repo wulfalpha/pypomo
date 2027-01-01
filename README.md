@@ -56,13 +56,17 @@ On POSIX systems, SIGTERM and SIGHUP also cancel the timer, with exit statuses
 exit status 149. A broken output pipe exits quietly with status 141.
 If stdout is unavailable, the timer runs silently to its deadline.
 
-## Pausing
+## Controls
 
 While a timer runs in a terminal, press `p` (or Space) to pause and `p` again
-to resume; the paused time is added back to the timer. Press `q` to cancel,
-exactly like Ctrl+C. Keys work whenever standard input is the terminal and
-pypomo is the foreground job, including with redirected output, where the log
-gains `paused at …` and `resumed at …` lines. Keys are read immediately and are
+to resume; the paused time is added back to the timer. In a Pomodoro routine,
+press `s` to skip the current phase (while running, paused, or waiting for
+Enter) and move to the next phase; skipping the final phase ends the routine
+cleanly with exit status 0. `s` has no effect on single timers. Press `q` to
+cancel, exactly like Ctrl+C. Letter keys are case-insensitive. Keys work
+whenever standard input is the terminal and pypomo is the foreground job,
+including with redirected output, where the log gains `paused at …`,
+`resumed at …`, and `skipped at …` lines. Keys are read immediately and are
 not echoed; the terminal's normal input mode is restored on exit.
 
 The timer uses a monotonic clock, so changing the system clock does not change
@@ -104,8 +108,8 @@ label = "cyan"
 remaining = "white"
 bar = "green"
 complete = "green"
-cancelled = "yellow"
-paused = "yellow"   # paused and ready-to-start lines
+cancelled = "yellow"  # cancelled and skipped lines
+paused = "yellow"     # paused and ready-to-start lines
 ```
 
 Existing `config.json` files remain supported with the same settings as nested
@@ -130,13 +134,15 @@ use `pypomo 25m` or define a timer named `focus`.
 `pypomo pomo` runs four 25-minute focus sessions, with 5-minute short breaks
 between them and a 15-minute long break after the last focus session. Phases
 advance automatically by default; the routine finishes after the long break
-rather than repeating indefinitely. Ctrl+C or `q` cancels the entire routine.
+rather than repeating indefinitely. Press `s` to skip the current phase, or
+Ctrl+C / `q` to cancel the entire routine.
 
 To wait for you between phases, set `auto_start = false` or pass
 `--no-auto-start` (`--auto-start` overrides a config that disables it). After
 each phase ends, the display shows `sprint.pomo · short break 1/3 · ready ·
 press Enter to start`, and the next phase begins when you press Enter. Waiting
-time does not count against the next phase; `q` or Ctrl+C cancels instead.
+time does not count against the next phase; `s` skips the waiting phase, and
+`q` or Ctrl+C cancels instead.
 Without a terminal keyboard, pypomo reads a line from standard input instead,
 and starts immediately if standard input is closed or exhausted, so unattended
 runs never block. The flags have no effect on single timers.
@@ -250,11 +256,13 @@ resume = "playerctl play"
 any = 'echo "$(date -Is) $PYPOMO_EVENT $PYPOMO_LABEL" >> ~/.local/state/pomodoro.log'
 ```
 
-Events are `start`, `end`, `pause`, `resume`, `cancel`, and `wait`; an `any`
-hook runs for every event, after the event's own hook. Each phase of a routine
-has its own `start` and `end`. `wait` happens when a routine with
-`auto_start = false` begins waiting for Enter before a phase, so a hook can say
-"break ready". Quitting while waiting sends `cancel` for that phase.
+Events are `start`, `end`, `pause`, `resume`, `cancel`, `wait`, and `skip`; an
+`any` hook runs for every event, after the event's own hook. Each phase of a
+routine has its own `start` and `end` (or `skip` if skipped early, without
+firing `end`). `wait` happens when a routine with `auto_start = false` begins
+waiting for Enter before a phase, so a hook can say "break ready". Quitting
+while waiting sends `cancel` for that phase; skipping while waiting sends
+`skip`.
 A list runs the program directly; a string runs through the system shell
 (`sh` on POSIX, `cmd` on Windows), so shell variables, pipes, and redirection work.
 Add hooks for a single run with `--hook CMD` (repeatable, shell syntax,
@@ -262,7 +270,7 @@ equivalent to an extra `any` hook), or ignore configured hooks with `--no-hooks`
 
 | Variable | Value |
 | --- | --- |
-| `PYPOMO_EVENT` | `start`, `end`, `pause`, `resume`, `cancel`, or `wait` |
+| `PYPOMO_EVENT` | `start`, `end`, `pause`, `resume`, `cancel`, `wait`, or `skip` |
 | `PYPOMO_TIMER` | the timer as given: `25m`, `tea`, `sprint.pomo` |
 | `PYPOMO_LABEL` | the displayed label: `sprint.pomo · focus 1/3` |
 | `PYPOMO_PHASE` | `timer`, `focus`, `short_break`, or `long_break` |
@@ -304,8 +312,8 @@ pypomo pomo --format jsonl >> ~/.local/state/pomodoro.jsonl
 Events and fields match the [hook variables](#hooks), plus `time`, the local
 time with its UTC offset, and `ends_at`, when the countdown will reach zero.
 `ends_at` is set on `start`, `resume`, and `tick` records and is `null` when
-the countdown is not running (`pause`, `wait`, `cancel`, `end`), so a reader
-can show the time left without counting seconds itself. `round` and `rounds`
+the countdown is not running (`pause`, `wait`, `skip`, `cancel`, `end`), so a
+reader can show the time left without counting seconds itself. `round` and `rounds`
 are `null` for single timers.
 Each line is written and flushed as the event happens, and the output is ASCII
 (other characters use JSON escapes), so it is valid in any locale.

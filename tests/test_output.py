@@ -76,6 +76,15 @@ class WindowsPipeTests(unittest.TestCase):
         self.assertIs(raised.exception, error)
         silence.assert_not_called()
 
+    def test_silence_broken_pipe_ignores_dup2_oserror(self):
+        from pypomo.output import silence_broken_pipe
+
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), \
+             patch.object(output, 'fileno', return_value=self.writer), \
+             patch('pypomo.output.os.dup2', side_effect=OSError(errno.EBADF, 'Bad file descriptor')):
+            silence_broken_pipe()
+
 
 class EncodingEdges(unittest.TestCase):
     def test_bug_non_utf8_stdout(self):

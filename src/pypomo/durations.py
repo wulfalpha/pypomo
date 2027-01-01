@@ -14,8 +14,10 @@ SPACED_MESSAGE = 'Spaces are allowed only between units, as in 1h 30m.'
 def parse_duration(value: str, default_units: str | None = None) -> int:
     if any(char.isspace() for char in value):
         if not SPACED_RE.fullmatch(value):
-            raise ValueError(SPACED_MESSAGE)
-        value = value.replace(' ', '')
+            if value.strip() and re.fullmatch(r'[0-9dhms\s]+', value):
+                raise ValueError(SPACED_MESSAGE)
+        else:
+            value = value.replace(' ', '')
     if re.fullmatch(r'[0-9]+', value):
         if default_units is None:
             raise ValueError('Missing units: use 15s, 15m, 15h, or 15d, or configure default_units.')

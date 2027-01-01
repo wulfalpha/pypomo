@@ -56,6 +56,15 @@ class PauseTests(unittest.TestCase):
         self.assertAlmostEqual(clock.now, 1007.0)
         self.assertEqual(out.count('paused at'), 1)
 
+    def test_uppercase_controls_and_skip_ignored_on_single_timer(self):
+        out, clock, _, cancelled = run_with_keys(self.timer(), [(1, 's'), (1.5, 'P'), (4.5, 'P')])
+        self.assertFalse(cancelled)
+        self.assertAlmostEqual(clock.now, 1008.0)
+        self.assertNotIn('skipped', out)
+        out, _, _, cancelled = run_with_keys(self.timer(), [(1.2, 'Q')])
+        self.assertTrue(cancelled)
+        self.assertTrue(out.endswith('t · cancelled at 00:00:04 remaining\n'))
+
     def test_live_pause_stays_on_one_line_and_redraws_on_resume(self):
         out, _, _, _ = run_with_keys(self.timer(3), [(1.5, 'p'), (10, 'p')], live=True)
         self.assertEqual(out.count('\n'), 1)
@@ -186,6 +195,65 @@ class ConfigAndCliTests(unittest.TestCase):
             with self.subTest(stdin=stdin), patch.object(sys, 'stdin', stdin), keyboard() as keys:
                 self.assertIsNone(keys)
 
+    def test_posix_keyboard_ignores_undecodable_bytes(self):
+        from pypomo.keys import _PosixKeyboard
+
+        kb = _PosixKeyboard(0)
+        reads = iter([b'\xff', b'p'])
+        with patch('select.select', return_value=([0], [], [])), \
+             patch('os.read', side_effect=lambda fd, n: next(reads)):
+            self.assertEqual(kb.read(None), 'p')
+
+
+class SkipTests(unittest.TestCase):
+    routine = Pomodoro(5, 3, 4, 2)
+
+    def run_routine(self, events, *, live=False, routine=None):
+        return run_with_keys(
+            lambda keys, live: run_pomodoro(routine or self.routine, 'r.pomo', live=live, keys=keys),
+            events, live=live)
+
+    def test_skip_advances_to_next_phase(self):
+        out, clock, _, cancelled = self.run_routine([(1.5, 's')])
+        self.assertFalse(cancelled)
+        self.assertIn('r.pomo · focus 1/2 · skipped at 00:00:04 remaining\n', out)
+        self.assertIn('r.pomo · short break 1/2 · 00:00:03 remaining\n', out)
+        self.assertTrue(out.endswith('r.pomo · long break 2/2 · routine complete\n'))
+        # 1.5s skipped focus + 3s short break + 5s focus + 4s long break = 13.5s
+        self.assertAlmostEqual(clock.now, 1013.5)
+
+    def test_skip_while_paused_and_uppercase_s(self):
+        out, clock, _, cancelled = self.run_routine([(1.5, 'p'), (10, 'S')])
+        self.assertFalse(cancelled)
+        self.assertIn('r.pomo · focus 1/2 · paused at 00:00:04 remaining · press p to resume\n', out)
+        self.assertIn('r.pomo · focus 1/2 · skipped at 00:00:04 remaining\n', out)
+        self.assertNotIn('resumed', out)
+        self.assertIn('r.pomo · short break 1/2 · 00:00:03 remaining\n', out)
+        self.assertAlmostEqual(clock.now, 1022.0)
+
+    def test_live_skip_keeps_one_line_and_ends_cleanly_on_final_phase(self):
+        out, _, _, cancelled = self.run_routine([(1, 's'), (2, 's'), (3, 's'), (4, 's')], live=True)
+        self.assertFalse(cancelled)
+        self.assertEqual(out.count('\n'), 1)
+        self.assertNotIn('\a', out)
+        self.assertTrue(out.endswith('r.pomo · long break 2/2 · skipped at 00:00:03 remaining\n'))
+
+    def test_skip_while_waiting_between_phases(self):
+        waiting = Pomodoro(1, 3, 4, 2, auto_start=False)
+        out, _, _, cancelled = self.run_routine([(1.5, 's'), (2.0, '\r'), (3.5, 's')], routine=waiting)
+        self.assertFalse(cancelled)
+        self.assertIn('r.pomo · short break 1/2 · skipped before start\n', out)
+        self.assertNotIn('short break 1/2 · 00:00:03', out)
+        self.assertIn('r.pomo · focus 2/2 · complete\n', out)
+        self.assertTrue(out.endswith('r.pomo · long break 2/2 · skipped before start\n'))
+
+    def test_live_skip_final_phase_while_waiting_ends_with_newline(self):
+        waiting = Pomodoro(1, 1, 2, 1, auto_start=False)
+        out, _, _, cancelled = self.run_routine([(1.5, 's')], live=True, routine=waiting)
+        self.assertFalse(cancelled)
+        self.assertEqual(out.count('\n'), 1)
+        self.assertTrue(out.endswith('r.pomo · long break 1/1 · skipped before start\n'))
+
 
 @unittest.skipUnless(sys.platform.startswith('linux'), 'PTY tests run on Linux')
 class PtyControls(unittest.TestCase):
@@ -248,6 +316,18 @@ class PtyControls(unittest.TestCase):
         self.assertTrue(out.endswith('routine complete\x07\r\n'), repr(out[-80:]))
         self.assertEqual(out.count('\n'), 1)
         self.assertGreaterEqual(elapsed, 3.0)
+
+    def test_skip_phase(self):
+        with tempfile.NamedTemporaryFile('w', suffix='.toml', delete=False) as cfg:
+            cfg.write('[pomodoros.t]\nfocus = "10s"\nlong_break = "1s"\nrounds = 1\n')
+        self.addCleanup(os.unlink, cfg.name)
+        out, code, elapsed = self.run_pty(['t.pomo', '--config', cfg.name],
+                                          [('focus 1/1', b's', 0.3)])
+        self.assertEqual(code, 0, repr(out[-200:]))
+        self.assertIn('t.pomo · focus 1/1 · skipped at', out)
+        self.assertTrue(out.endswith('routine complete\x07\r\n'), repr(out[-80:]))
+        self.assertEqual(out.count('\n'), 1)
+        self.assertLess(elapsed, 6.0)
 
     def test_terminal_modes_restored(self):
         import pty

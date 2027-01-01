@@ -2,11 +2,11 @@
 import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from .output import write
 
-EVENTS = ('start', 'end', 'pause', 'resume', 'cancel', 'wait')
+EVENTS = ('start', 'end', 'pause', 'resume', 'cancel', 'wait', 'skip')
 
 # Sent once per second of countdown, only when requested (--ticks) and never to hooks.
 TICK = 'tick'
@@ -51,8 +51,13 @@ class Events:
 
 def event_record(event: str, timer: str, phase: Phase, remaining: int,
                  now: datetime | None = None) -> dict[str, object]:
-    now = now or datetime.now().astimezone()
-    ends_at = now + timedelta(seconds=remaining) if event in RUNNING else None
+    if now is None:
+        now = datetime.now().astimezone()
+        ends_at = (datetime.fromtimestamp(now.timestamp() + remaining).astimezone()
+                   if event in RUNNING else None)
+    else:
+        ends_at = (datetime.fromtimestamp(now.timestamp() + remaining, tz=now.tzinfo)
+                   if event in RUNNING else None)
     return {
         'event': event,
         'timer': timer,
